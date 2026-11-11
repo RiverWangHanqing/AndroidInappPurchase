@@ -76,6 +76,8 @@ dependencies {
 
 * **注意：`IAPManager` 的内购相关接口，除了 `addPurchaseAutoUpdateListener` 接口传入的 `listener` 需要调用处自行处理内存泄漏问题，其他接口只要传了 `lifecycleOwner`，内部会处理好 `listener` 的内存泄漏问题，`listener` 内可以正常调用 `Activity` 或 `Fragment` 对象的方法或变量。**
 
+带 `lifecycleOwner` 的接口在调用时若生命周期已为 `DESTROYED`，会直接返回，不发起平台操作、不缓存 listener，也不回调结果。请求发起后页面销毁时，会清理 listener 和生命周期 observer，不再向该页面回调。
+
 下面列举几个 `IAPManager` 的接口使用示例，其他接口的使用示例请查看 demo App 中的 `FirstPageActivity`。
 
 带结果状态的回调第一个参数为不可变的 `IAPResult`：`resultCode` 使用现有的 `IAPResultCode`；`subResultCode` 和 `debugMessage` 分别保留 Google Play 原始购买子状态码和调试消息。Amazon 和本地校验结果的这两个字段分别为 `null` 和空字符串。原先直接比较回调参数的调用处需要改为比较 `result.resultCode`。

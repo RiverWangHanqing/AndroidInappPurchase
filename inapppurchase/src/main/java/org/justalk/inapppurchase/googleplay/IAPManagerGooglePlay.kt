@@ -5,7 +5,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.MainThread
-import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import com.android.billingclient.api.AcknowledgePurchaseParams
 import com.android.billingclient.api.BillingClient
@@ -25,6 +25,7 @@ import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryProductDetailsResult
 import com.android.billingclient.api.QueryPurchasesParams
 import org.justalk.inapppurchase.IAPConfig
+import org.justalk.inapppurchase.IAPLifecycleObserverRegistry
 import org.justalk.inapppurchase.IAPLog
 import org.justalk.inapppurchase.IAPManager
 import org.justalk.inapppurchase.IAPPlatform
@@ -44,6 +45,7 @@ class IAPManagerGooglePlay(context: Context) : IAPManager(), PurchasesUpdatedLis
     private val purchaseListenerMap = mutableMapOf<Int, (IAPResult, IAPPurchaseInfo?) -> Unit>()
     private val acknowledgeListenerMap = mutableMapOf<Int, (IAPResult, Boolean) -> Unit>()
     private val consumeListenerMap = mutableMapOf<Int, (IAPResult, Boolean) -> Unit>()
+    private val lifecycleObservers = IAPLifecycleObserverRegistry<Int>()
     private val purchaseAutoUpdateListenerList = mutableListOf<(IAPPurchaseInfo) -> Unit>()
 
     private val productDetailsMap = mutableMapOf<String, ProductDetails>()
@@ -72,17 +74,15 @@ class IAPManagerGooglePlay(context: Context) : IAPManager(), PurchasesUpdatedLis
         lifecycleOwner: LifecycleOwner,
         listener: (IAPResult, Map<String, IAPProductInfo>?) -> Unit
     ) {
+        if (lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) return
         val actionId = getActionId()
         queryProductListenerMap[actionId] = listener
-        lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onDestroy(owner: LifecycleOwner) {
-                owner.lifecycle.removeObserver(this)
-                queryProductListenerMap[actionId]?.also {
-                    printLog { "queryProductDetail end:$actionId, lifecycleOwner DESTROYED" }
-                    queryProductListenerMap.remove(actionId)
-                }
+        lifecycleObservers.add(actionId, lifecycleOwner) {
+            queryProductListenerMap[actionId]?.also {
+                printLog { "queryProductDetail end:$actionId, lifecycleOwner DESTROYED" }
+                queryProductListenerMap.remove(actionId)
             }
-        })
+        }
 
         val billingProductType = productType.toBillingProductType()
         val productList = productIdList.map { productId ->
@@ -97,6 +97,7 @@ class IAPManagerGooglePlay(context: Context) : IAPManager(), PurchasesUpdatedLis
         printLog { "queryProductDetail start:$actionId, productType:$billingProductType, productIdList(${productIdList.size}):${productIdList.toTypedArray().contentToString()}" }
         billingClient.queryProductDetailsAsync(queryProductDetailsParams) { result: BillingResult, queryProductDetailsResult: QueryProductDetailsResult ->
             mainHandler.post {
+                lifecycleObservers.remove(actionId)
                 val listenerCache = queryProductListenerMap[actionId]
                 queryProductListenerMap.remove(actionId)
                 val productDetailList = queryProductDetailsResult.productDetailsList
@@ -141,21 +142,20 @@ class IAPManagerGooglePlay(context: Context) : IAPManager(), PurchasesUpdatedLis
         lifecycleOwner: LifecycleOwner,
         listener: (IAPResult, Map<String, IAPPurchaseInfo>?) -> Unit
     ) {
+        if (lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) return
         val actionId = getActionId()
         queryPurchaseListenerMap[actionId] = listener
-        lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onDestroy(owner: LifecycleOwner) {
-                owner.lifecycle.removeObserver(this)
-                queryPurchaseListenerMap[actionId]?.also {
-                    printLog { "queryPurchase end:$actionId, lifecycleOwner DESTROYED" }
-                    queryPurchaseListenerMap.remove(actionId)
-                }
+        lifecycleObservers.add(actionId, lifecycleOwner) {
+            queryPurchaseListenerMap[actionId]?.also {
+                printLog { "queryPurchase end:$actionId, lifecycleOwner DESTROYED" }
+                queryPurchaseListenerMap.remove(actionId)
             }
-        })
+        }
 
         printLog { "queryPurchase start:$actionId, productType:$productType" }
         productType?.also { type ->
             queryPurchaseImpl(actionId, type) { result, map ->
+                lifecycleObservers.remove(actionId)
                 val listenerCache = queryPurchaseListenerMap[actionId]
                 queryPurchaseListenerMap.remove(actionId)
                 printLog { "queryPurchase end:$actionId, listenerCache:${listenerCache != null}, map(${map?.size})" }
@@ -164,6 +164,7 @@ class IAPManagerGooglePlay(context: Context) : IAPManager(), PurchasesUpdatedLis
         } ?: run {
             queryPurchaseImpl(actionId, IAPProductType.Subs) { subsResult, subsMap ->
                 queryPurchaseImpl(actionId, IAPProductType.Inapp) queryPurchaseImpl2@{ inappResult, inappMap ->
+                    lifecycleObservers.remove(actionId)
                     val listenerCache = queryPurchaseListenerMap[actionId]
                     queryPurchaseListenerMap.remove(actionId)
                     printLog { "queryPurchase end:$actionId, listenerCache:${listenerCache != null}, subsMap:${subsMap?.size}, inappMap(${inappMap?.size})" }
@@ -203,23 +204,21 @@ class IAPManagerGooglePlay(context: Context) : IAPManager(), PurchasesUpdatedLis
         lifecycleOwner: LifecycleOwner,
         listener: (IAPResult, IAPPurchaseInfo?) -> Unit
     ) {
+        if (lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) return
         val actionId = getActionId()
         purchaseListenerMap[actionId] = listener
-        lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onDestroy(owner: LifecycleOwner) {
-                owner.lifecycle.removeObserver(this)
-                purchaseListenerMap[actionId]?.also {
-                    printLog { "launchPurchase end:$actionId, lifecycleOwner DESTROYED" }
-                    purchaseListenerMap.remove(actionId)
-                }
+        lifecycleObservers.add(actionId, lifecycleOwner) {
+            purchaseListenerMap[actionId]?.also {
+                printLog { "launchPurchase end:$actionId, lifecycleOwner DESTROYED" }
+                purchaseListenerMap.remove(actionId)
             }
-        })
+        }
 
         printLog { "launchPurchase start1:$actionId, productId:$productId, extraParamsMap(${extraParamsMap?.size ?: -1}):$extraParamsMap" }
         val productDetails = productDetailsMap[productId] ?: run {
             printLog { "launchPurchase end:$actionId, no product detail" }
-            listener(IAPResult(IAPResultCode.NoValidProductDetail), null)
-            purchaseListenerMap.remove(actionId)
+            lifecycleObservers.remove(actionId)
+            purchaseListenerMap.remove(actionId)?.invoke(IAPResult(IAPResultCode.NoValidProductDetail), null)
             return
         }
 
@@ -246,8 +245,8 @@ class IAPManagerGooglePlay(context: Context) : IAPManager(), PurchasesUpdatedLis
         printLog { "launchPurchase start2:$actionId, result:${launchResult.logMsg()}, productId:$productId, extraParamsMap(${extraParamsMap?.size ?: -1}):$extraParamsMap, productDetails:$productDetails" }
         if (!launchResult.isSuccess()) {
             printLog { "launchPurchase end:$actionId, launchBillingFlow invoke fail" }
-            listener(launchResult.toIAPResult(), null)
-            purchaseListenerMap.remove(actionId)
+            lifecycleObservers.remove(actionId)
+            purchaseListenerMap.remove(actionId)?.invoke(launchResult.toIAPResult(), null)
             return
         }
 
@@ -261,22 +260,21 @@ class IAPManagerGooglePlay(context: Context) : IAPManager(), PurchasesUpdatedLis
         lifecycleOwner: LifecycleOwner,
         listener: (IAPResult, Boolean) -> Unit
     ) {
+        if (lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) return
         val actionId = getActionId()
         acknowledgeListenerMap[actionId] = listener
-        lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onDestroy(owner: LifecycleOwner) {
-                owner.lifecycle.removeObserver(this)
-                acknowledgeListenerMap[actionId]?.also {
-                    printLog { "acknowledge end:$actionId, lifecycleOwner DESTROYED" }
-                    acknowledgeListenerMap.remove(actionId)
-                }
+        lifecycleObservers.add(actionId, lifecycleOwner) {
+            acknowledgeListenerMap[actionId]?.also {
+                printLog { "acknowledge end:$actionId, lifecycleOwner DESTROYED" }
+                acknowledgeListenerMap.remove(actionId)
             }
-        })
+        }
 
         printLog { "acknowledge start:$actionId, purchaseInfo:$purchaseInfo" }
         val params = AcknowledgePurchaseParams.newBuilder().setPurchaseToken(purchaseInfo.purchaseToken).build()
         billingClient.acknowledgePurchase(params) { result: BillingResult ->
             mainHandler.post {
+                lifecycleObservers.remove(actionId)
                 val listenerCache = acknowledgeListenerMap[actionId]
                 acknowledgeListenerMap.remove(actionId)
                 printLog { "acknowledge end:$actionId, listenerCache:${listenerCache != null}, result:${result.logMsg()}" }
@@ -290,22 +288,21 @@ class IAPManagerGooglePlay(context: Context) : IAPManager(), PurchasesUpdatedLis
         lifecycleOwner: LifecycleOwner,
         listener: (IAPResult, Boolean) -> Unit
     ) {
+        if (lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) return
         val actionId = getActionId()
         consumeListenerMap[actionId] = listener
-        lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onDestroy(owner: LifecycleOwner) {
-                owner.lifecycle.removeObserver(this)
-                consumeListenerMap[actionId]?.also {
-                    printLog { "consume end:$actionId, lifecycleOwner DESTROYED" }
-                    consumeListenerMap.remove(actionId)
-                }
+        lifecycleObservers.add(actionId, lifecycleOwner) {
+            consumeListenerMap[actionId]?.also {
+                printLog { "consume end:$actionId, lifecycleOwner DESTROYED" }
+                consumeListenerMap.remove(actionId)
             }
-        })
+        }
 
         printLog { "consume start:$actionId, purchaseInfo:$purchaseInfo" }
         val params = ConsumeParams.newBuilder().setPurchaseToken(purchaseInfo.purchaseToken).build()
         billingClient.consumeAsync(params) { result: BillingResult, purchaseToken: String ->
             mainHandler.post {
+                lifecycleObservers.remove(actionId)
                 val listenerCache = consumeListenerMap[actionId]
                 consumeListenerMap.remove(actionId)
                 printLog { "consume end:$actionId, listenerCache:${listenerCache != null}, result:${result.logMsg()}, purchaseToken:$purchaseToken" }
@@ -332,6 +329,7 @@ class IAPManagerGooglePlay(context: Context) : IAPManager(), PurchasesUpdatedLis
         purchaseListenerMap.clear()
         acknowledgeListenerMap.clear()
         consumeListenerMap.clear()
+        lifecycleObservers.clear()
         purchaseAutoUpdateListenerList.clear()
 
         // 清理缓存数据
@@ -345,6 +343,7 @@ class IAPManagerGooglePlay(context: Context) : IAPManager(), PurchasesUpdatedLis
     override fun platform() = IAPPlatform.GooglePlay
 
     override fun getAmazonUserId(lifecycleOwner: LifecycleOwner, listener: (IAPResult, String?) -> Unit) {
+        if (lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) return
         listener(IAPResult(IAPResultCode.Ok), null)
     }
 
@@ -441,6 +440,7 @@ class IAPManagerGooglePlay(context: Context) : IAPManager(), PurchasesUpdatedLis
     }
 
     private fun onPurchaseEnd(actionId: Int, productId: String?, result: BillingResult, purchase: Purchase?, listenerCache: ((IAPResult, IAPPurchaseInfo?) -> Unit)?) {
+        lifecycleObservers.remove(actionId)
         printLog { "launchPurchase end:$actionId, productId:$productId, listenerCache:${listenerCache != null}, result:${result.logMsg()}, purchase:$purchase" }
         if (listenerCache == null) {
             return

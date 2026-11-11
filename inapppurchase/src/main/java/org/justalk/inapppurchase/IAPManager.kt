@@ -8,7 +8,10 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import org.justalk.inapppurchase.amazon.IAPManagerAmazon
 import org.justalk.inapppurchase.googleplay.IAPManagerGooglePlay
 
-/** 内购操作通过 [IAPResult] 返回调用状态及平台提供的诊断信息。 */
+/**
+ * 内购操作通过 [IAPResult] 返回调用状态及平台提供的诊断信息。
+ * 带 lifecycleOwner 的接口在其生命周期已为 DESTROYED 时直接返回，不发起平台操作，也不回调 listener。
+ */
 abstract class IAPManager {
 
     /**

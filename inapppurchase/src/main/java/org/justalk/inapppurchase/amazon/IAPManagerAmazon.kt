@@ -5,7 +5,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.MainThread
-import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import com.amazon.device.iap.PurchasingListener
 import com.amazon.device.iap.PurchasingService
@@ -16,6 +16,7 @@ import com.amazon.device.iap.model.PurchaseUpdatesResponse
 import com.amazon.device.iap.model.RequestId
 import com.amazon.device.iap.model.UserDataResponse
 import org.justalk.inapppurchase.IAPConfig
+import org.justalk.inapppurchase.IAPLifecycleObserverRegistry
 import org.justalk.inapppurchase.IAPLog
 import org.justalk.inapppurchase.IAPManager
 import org.justalk.inapppurchase.IAPProductInfo
@@ -40,6 +41,7 @@ class IAPManagerAmazon(context: Context) : IAPManager(), PurchasingListener {
     private val queryPurchaseImplListenerMap = mutableMapOf<RequestId, (PurchaseUpdatesResponse) -> Unit>()
     private val purchaseImplListenerMap = mutableMapOf<RequestId, (PurchaseResponse) -> Unit>()
     private val userDataImplListenerMap = mutableMapOf<RequestId, (UserDataResponse) -> Unit>()
+    private val lifecycleObservers = IAPLifecycleObserverRegistry<RequestId>()
     private val currencyFormat by lazy {
         NumberFormat.getCurrencyInstance()
     }
@@ -58,20 +60,19 @@ class IAPManagerAmazon(context: Context) : IAPManager(), PurchasingListener {
         lifecycleOwner: LifecycleOwner,
         listener: (IAPResult, Map<String, IAPProductInfo>?) -> Unit
     ) {
+        if (lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) return
         val requestId = PurchasingService.getProductData(productIdList.toSet())
         queryProductListenerMap[requestId] = listener
-        lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onDestroy(owner: LifecycleOwner) {
-                owner.lifecycle.removeObserver(this)
-                queryProductListenerMap[requestId]?.also {
-                    printLog { "queryProduct end:$requestId, lifecycleOwner DESTROYED" }
-                    queryProductListenerMap.remove(requestId)
-                }
+        lifecycleObservers.add(requestId, lifecycleOwner) {
+            queryProductListenerMap[requestId]?.also {
+                printLog { "queryProduct end:$requestId, lifecycleOwner DESTROYED" }
+                queryProductListenerMap.remove(requestId)
             }
-        })
+        }
 
         printLog { "queryProduct start, requestId:$requestId, productType:$productType, productIdList(${productIdList.size}):${productIdList.toTypedArray().contentToString()}" }
         queryProductImplListenerMap[requestId] = listener@{ response ->
+            lifecycleObservers.remove(requestId)
             val listenerCache = queryProductListenerMap[requestId]
             queryProductListenerMap.remove(requestId)
             printLog { "queryProduct end, requestId:$requestId, listenerCache:${listenerCache != null}, response:$response" }
@@ -126,21 +127,20 @@ class IAPManagerAmazon(context: Context) : IAPManager(), PurchasingListener {
         lifecycleOwner: LifecycleOwner,
         listener: (IAPResult, Map<String, IAPPurchaseInfo>?) -> Unit
     ) {
+        if (lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) return
         val funcName = if (queryHistory) "queryPurchaseHistory" else "queryPurchase"
         val requestId = PurchasingService.getPurchaseUpdates(queryHistory)
         queryPurchaseListenerMap[requestId] = listener
-        lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onDestroy(owner: LifecycleOwner) {
-                owner.lifecycle.removeObserver(this)
-                queryPurchaseListenerMap[requestId]?.also {
-                    printLog { "$funcName end:$requestId, lifecycleOwner DESTROYED" }
-                    queryPurchaseListenerMap.remove(requestId)
-                }
+        lifecycleObservers.add(requestId, lifecycleOwner) {
+            queryPurchaseListenerMap[requestId]?.also {
+                printLog { "$funcName end:$requestId, lifecycleOwner DESTROYED" }
+                queryPurchaseListenerMap.remove(requestId)
             }
-        })
+        }
 
         printLog { "$funcName start, requestId:$requestId, productType:$productType" }
         queryPurchaseImplListenerMap[requestId] = listener@{ response ->
+            lifecycleObservers.remove(requestId)
             val listenerCache = queryPurchaseListenerMap[requestId]
             queryPurchaseListenerMap.remove(requestId)
             printLog { "$funcName end, requestId:$requestId, listenerCache:${listenerCache != null}, response:$response" }
@@ -168,20 +168,19 @@ class IAPManagerAmazon(context: Context) : IAPManager(), PurchasingListener {
         lifecycleOwner: LifecycleOwner,
         listener: (IAPResult, IAPPurchaseInfo?) -> Unit
     ) {
+        if (lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) return
         val requestId = PurchasingService.purchase(productId)
         purchaseListenerMap[requestId] = listener
-        lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onDestroy(owner: LifecycleOwner) {
-                owner.lifecycle.removeObserver(this)
-                purchaseListenerMap[requestId]?.also {
-                    printLog { "launchPurchase end:$requestId, lifecycleOwner DESTROYED" }
-                    purchaseListenerMap.remove(requestId)
-                }
+        lifecycleObservers.add(requestId, lifecycleOwner) {
+            purchaseListenerMap[requestId]?.also {
+                printLog { "launchPurchase end:$requestId, lifecycleOwner DESTROYED" }
+                purchaseListenerMap.remove(requestId)
             }
-        })
+        }
 
         printLog { "launchPurchase start, requestId:$requestId, productId:$productId, extraParamsMap(${extraParamsMap?.size ?: -1}):$extraParamsMap" }
         purchaseImplListenerMap[requestId] = listener@{ response ->
+            lifecycleObservers.remove(requestId)
             val listenerCache = purchaseListenerMap[requestId]
             purchaseListenerMap.remove(requestId)
             printLog { "launchPurchase end, requestId:$requestId, listenerCache:${listenerCache != null}, response:$response" }
@@ -201,6 +200,7 @@ class IAPManagerAmazon(context: Context) : IAPManager(), PurchasingListener {
         lifecycleOwner: LifecycleOwner,
         listener: (IAPResult, Boolean) -> Unit
     ) {
+        if (lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) return
         PurchasingService.notifyFulfillment(purchaseInfo.orderId, FulfillmentResult.FULFILLED)
         listener(IAPResult(IAPResultCode.Ok), true)
     }
@@ -210,6 +210,7 @@ class IAPManagerAmazon(context: Context) : IAPManager(), PurchasingListener {
         lifecycleOwner: LifecycleOwner,
         listener: (IAPResult, Boolean) -> Unit
     ) {
+        if (lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) return
         PurchasingService.notifyFulfillment(purchaseInfo.orderId, FulfillmentResult.FULFILLED)
         listener(IAPResult(IAPResultCode.Ok), true)
     }
@@ -223,6 +224,7 @@ class IAPManagerAmazon(context: Context) : IAPManager(), PurchasingListener {
     }
 
     override fun destroy() {
+        lifecycleObservers.clear()
         // 清理Handler和所有回调
         mainHandler.removeCallbacksAndMessages(null)
         
@@ -243,20 +245,19 @@ class IAPManagerAmazon(context: Context) : IAPManager(), PurchasingListener {
     override fun platform() = IAPPlatform.Amazon
 
     override fun getAmazonUserId(lifecycleOwner: LifecycleOwner, listener: (IAPResult, String?) -> Unit) {
+        if (lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) return
         val requestId = PurchasingService.getUserData()
         userDataListenerMap[requestId] = listener
-        lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onDestroy(owner: LifecycleOwner) {
-                owner.lifecycle.removeObserver(this)
-                userDataListenerMap[requestId]?.also {
-                    printLog { "getAmazonUserId end:$requestId, lifecycleOwner DESTROYED" }
-                    userDataListenerMap.remove(requestId)
-                }
+        lifecycleObservers.add(requestId, lifecycleOwner) {
+            userDataListenerMap[requestId]?.also {
+                printLog { "getAmazonUserId end:$requestId, lifecycleOwner DESTROYED" }
+                userDataListenerMap.remove(requestId)
             }
-        })
+        }
 
         printLog { "getAmazonUserId start, requestId:$requestId" }
         userDataImplListenerMap[requestId] = listener@{ response ->
+            lifecycleObservers.remove(requestId)
             val listenerCache = userDataListenerMap[requestId]
             userDataListenerMap.remove(requestId)
             printLog { "getAmazonUserId end, requestId:$requestId, listenerCache:${listenerCache != null}, response:$response" }
