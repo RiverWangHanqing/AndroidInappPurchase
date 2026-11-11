@@ -81,6 +81,16 @@ abstract class IAPManager {
     abstract fun getAmazonUserId(lifecycleOwner: LifecycleOwner = ProcessLifecycleOwner.get(), listener: (IAPResult, String?) -> Unit)
 
     /**
+     * 查询用户的付款国家，返回 ISO 3166-1 alpha-2 国家码；Google Play 支持，Amazon 暂不支持，返回 FeatureNotSupport。
+     * 主线程调用并回调；lifecycleOwner 已销毁时不发起查询，销毁或 manager 释放时清理未完成查询的回调。
+     * 国家码仅供本次使用，不得缓存或持久化，也不得用于用户画像、广告或营销跟踪。
+     * 地区规则由接入方判断，国家码本身不代表商品一定可购买。
+     * @param listener 查询失败时国家码为 null；Google 返回成功但没有国家码时返回 Unknown，保留诊断信息。
+     */
+    @MainThread
+    abstract fun queryStoreCountryCode(lifecycleOwner: LifecycleOwner = ProcessLifecycleOwner.get(), listener: (IAPResult, countryCode: String?) -> Unit)
+
+    /**
      * 请求订阅事务提醒；当前仅 Google Play 支持，其他平台通过 listener 回调不支持。
      * 主线程调用，宿主 Activity 必须已恢复且窗口已附着；频率由调用方控制，连接由平台实现处理。
      * 调用失败或 Google 提醒处理结果均通过主线程的 listener 返回，不自动绑定页面生命周期，应避免捕获 Activity。

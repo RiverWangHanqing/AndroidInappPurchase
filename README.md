@@ -84,6 +84,24 @@ dependencies {
 
 Google Play 同时查询订阅和消耗品订单时，任一查询成功即返回 `Ok`，诊断信息取成功一侧（两侧均成功时取订阅）；两侧均失败时返回 `Unknown`，诊断信息取订阅查询。
 
+#### 查询 Google Play 付款国家
+
+通过统一接口 `IAPManager.queryGooglePlayCountryCode(lifecycleOwner, listener)` 查询用户的 Google Play 国家，返回 ISO 3166-1 alpha-2 两位国家码，例如 `US`。地区限制规则由接入方判断，国家码本身不能保证某个商品可购买，也不代表设备的当前位置。
+
+主线程调用，结果在主线程回调。`lifecycleOwner` 默认使用 `ProcessLifecycleOwner`；传入页面生命周期后，已销毁的页面不发起查询，页面销毁不再回调，`destroy()` 也会清理未完成查询的 listener。查询完成、页面销毁或 manager 释放时均解绑本次查询的生命周期 observer。Google Play 复用现有 BillingClient 连接及自动重连；查询失败返回对应的 `IAPResult` 和 `null`，保留 Google 调试信息，查询成功但缺少国家码时返回 `Unknown` 和 `null`。Amazon 返回 `FeatureNotSupport` 和 `null`。
+
+每次调用均向 Google Play 查询，SDK 不缓存、持久化或输出国家码日志。[Google 要求](https://developer.android.com/google/play/billing/integrate#query-users-billing-configuration)返回数据仅供本次使用，接入方也不得保存，或用于建立/完善用户画像、广告或营销定位跟踪。
+
+```kotlin
+iapManager.queryGooglePlayCountryCode(this) { result, countryCode ->
+    if (result.resultCode != IAPResultCode.Ok || countryCode == null) {
+        // 查询失败，不等同于存在地区限制。
+        return@queryGooglePlayCountryCode
+    }
+    // 根据 countryCode 和应用自身的地区规则判断本次是否受限，不保存国家码。
+}
+```
+
 #### Google Play 订阅提醒
 
 此入口需使用包含本次改动的库版本，原 `1.0.4.7` 及更早版本不支持。

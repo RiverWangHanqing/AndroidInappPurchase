@@ -272,6 +272,12 @@ class IAPManagerAmazon(context: Context) : IAPManager(), PurchasingListener {
         }
     }
 
+    @MainThread
+    override fun queryStoreCountryCode(lifecycleOwner: LifecycleOwner, listener: (IAPResult, countryCode: String?) -> Unit) {
+        if (lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) return
+        listener(IAPResult(IAPResultCode.FeatureNotSupport), null)
+    }
+
     /** Amazon 不支持订阅应用内提醒，通过 listener 返回不支持，不发起请求。 */
     @MainThread
     override fun showInAppMessages(activity: Activity, listener: (IAPResult, purchaseToken: String?) -> Unit) {

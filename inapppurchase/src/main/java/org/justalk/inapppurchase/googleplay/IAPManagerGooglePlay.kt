@@ -16,6 +16,7 @@ import com.android.billingclient.api.BillingFlowParams
 import com.android.billingclient.api.BillingFlowParams.ProductDetailsParams
 import com.android.billingclient.api.BillingResult
 import com.android.billingclient.api.ConsumeParams
+import com.android.billingclient.api.GetBillingConfigParams
 import com.android.billingclient.api.InAppMessageParams
 import com.android.billingclient.api.PendingPurchasesParams
 import com.android.billingclient.api.ProductDetails
@@ -45,6 +46,7 @@ class IAPManagerGooglePlay(context: Context) : IAPManager(), PurchasesUpdatedLis
     private val purchaseListenerMap = mutableMapOf<Int, (IAPResult, IAPPurchaseInfo?) -> Unit>()
     private val acknowledgeListenerMap = mutableMapOf<Int, (IAPResult, Boolean) -> Unit>()
     private val consumeListenerMap = mutableMapOf<Int, (IAPResult, Boolean) -> Unit>()
+    private val countryCodeListenerMap = mutableMapOf<Int, (IAPResult, String?) -> Unit>()
     private val lifecycleObservers = IAPLifecycleObserverRegistry<Int>()
     private val purchaseAutoUpdateListenerList = mutableListOf<(IAPPurchaseInfo) -> Unit>()
 
@@ -329,6 +331,7 @@ class IAPManagerGooglePlay(context: Context) : IAPManager(), PurchasesUpdatedLis
         purchaseListenerMap.clear()
         acknowledgeListenerMap.clear()
         consumeListenerMap.clear()
+        countryCodeListenerMap.clear()
         lifecycleObservers.clear()
         purchaseAutoUpdateListenerList.clear()
 
@@ -345,6 +348,38 @@ class IAPManagerGooglePlay(context: Context) : IAPManager(), PurchasesUpdatedLis
     override fun getAmazonUserId(lifecycleOwner: LifecycleOwner, listener: (IAPResult, String?) -> Unit) {
         if (lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) return
         listener(IAPResult(IAPResultCode.Ok), null)
+    }
+
+    @MainThread
+    override fun queryStoreCountryCode(lifecycleOwner: LifecycleOwner, listener: (IAPResult, countryCode: String?) -> Unit) {
+        if (lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) return
+        val actionId = getActionId()
+        countryCodeListenerMap[actionId] = listener
+        lifecycleObservers.add(actionId, lifecycleOwner) {
+            countryCodeListenerMap.remove(actionId)?.also {
+                printLog { "queryGooglePlayCountryCode end:$actionId, lifecycleOwner DESTROYED" }
+            }
+        }
+
+        printLog { "queryGooglePlayCountryCode start:$actionId" }
+        val params = GetBillingConfigParams.newBuilder().build()
+        billingClient.getBillingConfigAsync(params) { result, billingConfig ->
+            mainHandler.post {
+                lifecycleObservers.remove(actionId)
+                val listenerCache = countryCodeListenerMap.remove(actionId)
+                printLog { "queryGooglePlayCountryCode end:$actionId, listenerCache:${listenerCache != null}, result:${result.logMsg()}" }
+                if (listenerCache == null) {
+                    return@post
+                }
+                if (!result.isSuccess()) {
+                    listenerCache(result.toIAPResult(), null)
+                    return@post
+                }
+                val countryCode = billingConfig?.countryCode?.takeIf { it.isNotEmpty() }
+                val resultCode = if (countryCode == null) IAPResultCode.Unknown else IAPResultCode.Ok
+                listenerCache(result.toIAPResult(resultCode), countryCode)
+            }
+        }
     }
 
     /**
